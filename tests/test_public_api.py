@@ -29,6 +29,7 @@ def test_client_symbols_are_exported():
         "ValidationProblem",
         "InvalidParam",
         "UndeclaredHeaderWarning",
+        "wire_model",
     }
     for name in expected:
         assert hasattr(pkg, name), name

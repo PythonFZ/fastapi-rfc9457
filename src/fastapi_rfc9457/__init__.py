@@ -22,6 +22,7 @@ from .builtins import (
 from .client import httpx_raise_hook, parse_problem, raise_for_problem
 from .models import PROBLEM_MEDIA_TYPE, ProblemDetail
 from .problem import Problem, ProblemError, UndeclaredHeaderWarning
+from .wire import wire_model
 
 try:
     __version__ = version("fastapi-rfc9457")
@@ -51,4 +52,5 @@ __all__ = [
     "httpx_raise_hook",
     "parse_problem",
     "raise_for_problem",
+    "wire_model",
 ]
