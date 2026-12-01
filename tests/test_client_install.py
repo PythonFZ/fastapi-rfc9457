@@ -45,6 +45,18 @@ def test_client_symbols_work_without_fastapi():
     assert result.returncode == 0, result.stderr
 
 
+def test_a_wire_model_builds_without_fastapi():
+    result = _run(
+        """
+        import sys
+        from fastapi_rfc9457 import NotFound, wire_model
+        assert wire_model(NotFound).model_json_schema()["properties"]["status"]["const"] == 404
+        assert "fastapi" not in sys.modules
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_server_import_without_fastapi_is_actionable():
     result = _run(
         """

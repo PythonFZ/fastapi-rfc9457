@@ -11,86 +11,30 @@ response to ``application/problem+json`` (FastAPI emits models under
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import types
 from functools import reduce
 from operator import or_
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Any, Union, get_args, get_origin
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute, iter_route_contexts
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel
 
 from .builtins import ValidationProblem
 from .models import PROBLEM_MEDIA_TYPE, ProblemDetail
-from .problem import Problem, example_headers, extension_fields, require_concrete
+from .problem import Problem, example_headers, require_concrete
 from .uris import resolve_type_uri
+from .wire import wire_model
 
 _REF_TEMPLATE = "#/components/schemas/{model}"
 _HTTP_VALIDATION_ERROR = _REF_TEMPLATE.format(model="HTTPValidationError")
-
-# Memoized per-type wire models, keyed by source class identity. This is a cache
-# for correct/stable component naming (one component per type, not per route) —
-# not a discovery registry: what gets documented is decided by the routes.
-_WIRE_CACHE: dict[type[Problem], type[BaseModel]] = {}
-
-
-class _WireBase(ProblemDetail):
-    """Closed (``extra='forbid'``) variant of :class:`ProblemDetail` for docs.
-
-    The open base carries unknown members for client parsing; a *documented*
-    problem type has a known, closed set of extensions, so its schema forbids
-    extras (no ``additionalProperties: true`` noise in the rendered docs).
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-
-def _literal(value: object) -> Any:
-    """Build a single-value ``Literal`` from a runtime value (inherently dynamic)."""
-    return Literal[value]  # type: ignore[valid-type]
 
 
 def _union(models: list[type[BaseModel]]) -> Any:
     """Combine 2+ models into a single ``X | Y`` union type (for a shared status)."""
     return reduce(or_, models)
-
-
-def _wire_model(cls: type[Problem]) -> type[BaseModel]:
-    """Build (or reuse) the per-type wire model: closed, const ``type``/``status``.
-
-    Parameters
-    ----------
-    cls : type[Problem]
-        The authored problem type.
-
-    Returns
-    -------
-    type[BaseModel]
-        A Pydantic model named ``cls.__name__`` whose ``type`` and ``status`` are
-        pinned to the class's values, carrying ``__problem_source__`` for recovery.
-    """
-    cached = _WIRE_CACHE.get(cls)
-    if cached is not None:
-        return cached
-    defaults = {f.name: f.default for f in dataclasses.fields(cls)}
-    fields: dict[str, Any] = {
-        name: (typ, ... if defaults[name] is dataclasses.MISSING else defaults[name])
-        for name, typ in extension_fields(cls).items()
-    }
-    model = create_model(  # type: ignore[call-overload]
-        cls.__name__,
-        __base__=_WireBase,
-        type=(_literal(cls.type), cls.type),
-        status=(_literal(cls.status), cls.status),
-        title=(str, cls.title),
-        **fields,
-    )
-    model.__problem_source__ = cls  # type: ignore[attr-defined]
-    _WIRE_CACHE[cls] = model
-    return model
 
 
 def problems(*types_: type[Problem]) -> dict[int | str, dict[str, Any]]:
@@ -125,7 +69,7 @@ def problems(*types_: type[Problem]) -> dict[int | str, dict[str, Any]]:
 
     responses: dict[int | str, dict[str, Any]] = {}
     for status, group in grouped.items():
-        wires = [_wire_model(t) for t in group]
+        wires = [wire_model(t) for t in group]
         model: Any = wires[0] if len(wires) == 1 else _union(wires)
         descriptions = [(t.__doc__ or t.title).strip() for t in group]
         responses[status] = {"model": model, "description": " / ".join(descriptions)}
@@ -377,7 +321,7 @@ def _rewrite_validation_responses(paths: dict[str, Any], components: dict[str, A
                 }
                 rewrote = True
     if rewrote:
-        _ensure_component(components, _wire_model(ValidationProblem))
+        _ensure_component(components, wire_model(ValidationProblem))
 
 
 def _retarget_type_uris(schema: dict[str, Any], app: FastAPI) -> None:
